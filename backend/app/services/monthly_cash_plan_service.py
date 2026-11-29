@@ -39,6 +39,7 @@ def shift_month(day: date, count: int) -> date:
 
 def merchant_key(text: str) -> str:
     text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    text = text.split(" - ", 1)[0]
     text = re.sub(r"\b\d+\s*/\s*\d+\b", " ", text)
     text = re.sub(r"\b(parcelas?|parcela|br|bra|e)\b", " ", text)
     return re.sub(r"[^a-z0-9]", "", text)
@@ -113,6 +114,24 @@ def build_cash_plan(*, today: date, month: str, currency: str, accounts: list[Ac
         cash_accounts.append(dict(account=row.get("display_name") or row["name"], amount=Decimal(str(value))))
 
     financial = [t for t in transactions if t.account_id in by_id and _valid(t)]
+    suppressed_duplicates = []
+    suppressed_ids = set()
+    # A bank charge supersedes a generated placeholder, even when sync did not
+    # attach it to the rule. Never suppress one bank row on another bank row.
+    for tx in financial:
+        if tx.source != "recurring":
+            continue
+        candidates = [other for other in financial if other.source in {"sync", "import"}
+                      and other.account_id == tx.account_id and other.type == tx.type
+                      and (_due(other).year, _due(other).month) == (_due(tx).year, _due(tx).month)
+                      and _merchant_match(other.description, tx.description)
+                      and (other_value := amount(other)) is not None and (placeholder_value := amount(tx)) is not None
+                      and abs(other_value - placeholder_value) <= max(Decimal("0.10"), placeholder_value * Decimal("0.05"))]
+        if len(candidates) == 1:
+            suppressed_ids.add(tx.id)
+            suppressed_duplicates.append(dict(placeholder_id=str(tx.id), bank_transaction_id=str(candidates[0].id),
+                                              description=tx.description))
+    financial = [tx for tx in financial if tx.id not in suppressed_ids]
     for tx in financial:
         account = by_id[tx.account_id]
         value = amount(tx)
@@ -139,7 +158,26 @@ def build_cash_plan(*, today: date, month: str, currency: str, accounts: list[Ac
             groups[key].append(tx)
         elif tx.total_installments and tx.total_installments > tx.installment_number and _due(tx) >= today - timedelta(days=62):
             warnings.add("Cannot project an installment without a purchase/series anchor: " + tx.description)
+    # Some bank feeds replace purchase_date with each statement's posting date.
+    # Join those fingerprints only when merchant, amount and inferred first
+    # billing month agree. Existing manual series retain their explicit identity.
+    merged: list[list[Transaction]] = []
     for rows in groups.values():
+        compatible = []
+        for i, previous in enumerate(merged):
+            if any(a.installment_series_id or b.installment_series_id for a in rows for b in previous):
+                continue
+            if any(a.account_id == b.account_id and merchant_key(a.description) == merchant_key(b.description)
+                   and a.total_installments == b.total_installments
+                   and abs(abs(a.amount) - abs(b.amount)) <= Decimal("0.10")
+                   and shift_month(_due(a), 1 - (a.installment_number or 1)).strftime("%Y-%m")
+                   == shift_month(_due(b), 1 - (b.installment_number or 1)).strftime("%Y-%m")
+                   for a in rows for b in previous):
+                compatible.append(i)
+        for i in reversed(compatible):
+            rows = rows + merged.pop(i)
+        merged.append(rows)
+    for rows in merged:
         # Existing later rows always win, even if ignored, paid or rescheduled.
         # This prevents reintroducing a cancelled or manually moved installment.
         total = max(t.total_installments or 1 for t in rows)
@@ -152,7 +190,7 @@ def build_cash_plan(*, today: date, month: str, currency: str, accounts: list[Ac
         if value is None:
             continue
         observed = {t.installment_number for t in rows}
-        for number in range(1, total + 1):
+        for number in range((anchor.installment_number or 1) + 1, total + 1):
             if number in observed:
                 continue
             day = shift_month(_due(anchor), number - (anchor.installment_number or 1))
@@ -165,6 +203,13 @@ def build_cash_plan(*, today: date, month: str, currency: str, accounts: list[Ac
                             and t.installment_purchase_date == anchor.installment_purchase_date
                             and _merchant_match(t.description, anchor.description)
                             for t in transactions)
+            # A generated recurring placeholder can already represent this
+            # installment without carrying installment metadata at all.
+            duplicate = duplicate or any(t.account_id == anchor.account_id and t.installment_number is None
+                            and (_due(t).year, _due(t).month) == (day.year, day.month)
+                            and _merchant_match(t.description, anchor.description)
+                            and (existing_value := amount(t)) is not None and abs(existing_value - value) <= Decimal("0.10")
+                            for t in financial)
             if not duplicate:
                 emit(anchor.account_id, day, value, "card", anchor.description, "installment_forecast",
                      installment_number=number, total_installments=total,
@@ -261,7 +306,8 @@ def build_cash_plan(*, today: date, month: str, currency: str, accounts: list[Ac
                 income=totals["income"], direct_bills=totals["bill"], card_bills=totals["card"],
                 month_income_less_commitments=net, projected_cash_after_commitments=cash + bridge + net,
                 minimum_projected_cash=minimum, minimum_date=minimum_day, cards_by_due_date=cards,
-                events=events, recurrence_coverage=coverage, warnings=sorted(warnings), limitations=[
+                events=events, recurrence_coverage=coverage, suppressed_duplicates=suppressed_duplicates,
+                warnings=sorted(warnings), limitations=[
                     "Projected income and unmaterialized commitments are estimates, not bank confirmations.",
                     "New purchases and unrecorded discretionary spending are not deducted. This remainder is not all freely spendable.",
                     "A purchase's is_paid flag does not prove its card statement was paid; the plan uses future effective bill dates.",

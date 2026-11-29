@@ -117,6 +117,37 @@ def test_future_existing_rows_with_inconsistent_total_do_not_duplicate(setup_pla
     assert plan(rows)["card_bills"] == Decimal("42.55")
 
 
+def test_drifting_purchase_dates_with_existing_future_series_do_not_infer_again(setup_plan):
+    cash, card, tx, rule, plan = setup_plan
+    rows = [tx(description="Store 2/8", installment_number=2, total_installments=8,
+               installment_purchase_date=date(2026, 10, 8), effective_date=date(2026, 11, 7)),
+            tx(description="Store 3/8", installment_number=3, total_installments=8,
+               installment_purchase_date=date(2026, 11, 8))]
+    for n in range(4, 9):
+        rows.append(tx(description=f"Store {n}/8", installment_number=n, total_installments=8,
+                       installment_purchase_date=date(2026, 11, 8), date=date(2026, 12, 8),
+                       effective_bill_date=date(2027, 1, 7)))
+    assert plan(rows)["card_bills"] == Decimal("42.55")
+
+
+def test_bank_charge_and_recurring_placeholder_are_one_cash_event(setup_plan):
+    cash, card, tx, rule, plan = setup_plan
+    rows = [tx(description="IFD IFOOD CLUB", amount=Decimal("12.90")),
+            tx(description="iFood Club", amount=Decimal("13.50"), source="recurring")]
+    result = plan(rows)
+    assert result["card_bills"] == Decimal("12.90")
+    assert len(result["suppressed_duplicates"]) == 1
+
+
+def test_recurring_placeholder_already_covers_virtual_installment(setup_plan):
+    cash, card, tx, rule, plan = setup_plan
+    rows = [tx(description="PET LOVE CLUBE KLUA", installment_number=3, total_installments=12,
+               installment_purchase_date=date(2026, 9, 1), effective_date=date(2026, 11, 7)),
+            tx(description="Petlove Clube - plano 12x", source="recurring")]
+    # Spaces in a merchant name should not create a second obligation.
+    assert plan(rows)["card_bills"] == Decimal("42.55")
+
+
 @pytest.mark.parametrize("month", ["2026-00", "2026-13", "2026-1", "2026-10", "2030-01"])
 def test_invalid_or_unbounded_month_rejected(setup_plan, month):
     with pytest.raises(ValueError):
