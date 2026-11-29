@@ -2,7 +2,7 @@
 
 This branch is a compatibility release based on upstream `v0.23.0`. The forward
 fix is proposed in <https://github.com/securo-finance/securo/pull/2027>.
-Only MCP read adapters differ; no application models or migrations change.
+MCP read adapters and the read-only monthly cash plan service differ; no application models or migrations change.
 
 `Dockerfile.mcp` uses the exact official backend image digest supported by this
 branch and copies the version-controlled source files at build time. There is
@@ -54,7 +54,7 @@ Remove this compatibility layer when an official release includes the fix.
 
 ## Validation
 
-The compatibility branch passed 90 selected MCP tests, including synthetic
+The initial adapter compatibility branch passed 90 selected MCP tests; the monthly plan version passed 108 selected tests, including synthetic
 effective-date/override, ignored/opening-row, installment metadata and workspace
 scope checks. Ruff and ty passed. The current dependencies were reused from an
 isolated dev environment; production dependencies remain those in the pinned
@@ -66,6 +66,4 @@ transaction lists accept `exclude_ignored` and `exclude_opening_balance`.
 The forward PR uses independently configurable filters in line with newer
 upstream code. Consumers must follow the tool schema for the installed version.
 
-This exposes recorded commitments. It does not activate the experimental
-monthly-cash tool, invent future bank entries, or guarantee that unimported
-installments and variable spending have already been deducted.
+The read-only monthly cash tool is documented in `docs/monthly-cash-plan.md`. It does not write future bank entries or guarantee unrecorded discretionary spending.

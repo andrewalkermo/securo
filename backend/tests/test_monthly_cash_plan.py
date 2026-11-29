@@ -162,6 +162,16 @@ def test_merchant_prefix_and_ignored_recurring_occurrence_are_respected(setup_pl
     assert plan(rows)["card_bills"] == Decimal("42.55")
 
 
+def test_annual_income_is_not_presented_as_monthly_salary_surplus(setup_plan):
+    cash, card, tx, rule, plan = setup_plan
+    bonus = rule(description="Annual bonus", amount=Decimal("500"), frequency="yearly",
+                 start_date=date(2026, 12, 18))
+    result = plan([tx(amount=Decimal("900"))], [rule(), bonus])
+    assert result["month_income_less_commitments"] == Decimal("600")
+    assert result["annual_income_forecast"] == Decimal("500")
+    assert result["month_net_without_annual_income"] == Decimal("100")
+
+
 @pytest.mark.parametrize("month", ["2026-00", "2026-13", "2026-1", "2026-10", "2030-01"])
 def test_invalid_or_unbounded_month_rejected(setup_plan, month):
     with pytest.raises(ValueError):

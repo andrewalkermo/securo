@@ -304,13 +304,13 @@ services:
   mcp-server:
     <<: *backend-base
     # Compatibility image; other services continue to use the official release.
-    image: securo-mcp:60a6e8920236579404164fe655a3dacda00e6ed3
+    image: securo-mcp:0bf27c61e66290d86444a8c742027f02b50ef44a
     pull_policy: build
     build:
       context: .
       dockerfile: deploy/Dockerfile.mcp
       args:
-        SOURCE_REVISION: 60a6e8920236579404164fe655a3dacda00e6ed3
+        SOURCE_REVISION: 0bf27c61e66290d86444a8c742027f02b50ef44a
     profiles: [agents]
     command: uvicorn mcp_server.main:app --host 0.0.0.0 --port 8765
     ports:
