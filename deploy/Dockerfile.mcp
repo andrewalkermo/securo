@@ -1,0 +1,9 @@
+# Compatible with the official Securo v0.23.0 deployment. No startup patching.
+FROM ghcr.io/securo-finance/securo-backend@sha256:13e9187d2a89f9724776df4ebb92afa56d159eb947ca57cb8c7d1e5d6f6d1277
+ARG SOURCE_REVISION
+LABEL org.opencontainers.image.source="https://github.com/andrewalkermo/securo"
+LABEL org.opencontainers.image.revision="${SOURCE_REVISION}"
+COPY backend/mcp_server/tools/accounts.py /app/mcp_server/tools/accounts.py
+COPY backend/mcp_server/tools/aggregate.py /app/mcp_server/tools/aggregate.py
+COPY backend/mcp_server/tools/transactions.py /app/mcp_server/tools/transactions.py
+CMD ["uvicorn", "mcp_server.main:app", "--host", "0.0.0.0", "--port", "8765"]
