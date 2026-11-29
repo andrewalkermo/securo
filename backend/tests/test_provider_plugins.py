@@ -12,6 +12,7 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.app_clock import app_today
 from app.plugins import service
 from app.plugins.manifest import parse_manifest
 from tests import test_code_plugins as code_plugins
@@ -230,6 +231,14 @@ async def test_a_users_notes_stay_and_the_providers_join_them(session: AsyncSess
 
 
 async def _complete_feed_sync(session, connection, data, user):
+    # These tests exercise note provenance on a hold that the feed covers.
+    # A fixed November date eventually leaves sync's 14-day rewind window,
+    # correctly preventing expiry but no longer testing the intended rule.
+    data = copy.deepcopy(data)
+    today = app_today().isoformat()
+    for account in data["accounts"]:
+        for transaction in account["transactions"]:
+            transaction["date"] = today
     payload = parse_payload(data, ALL_KINDS)
     assert payload is not None
     provider = PluginPayloadProvider(provider_name(PLUGIN), payload, complete_feed=True)
