@@ -29,6 +29,13 @@ validating the merged Compose configuration and a read-only smoke test.
 Keep deployment-specific configuration outside this public repository. Do not
 commit environment files, secret files, financial exports, IDs or database dumps.
 
+The production Compose file in this compatibility branch already selects this
+build for `mcp-server`. Deploy from a pinned commit of this fork and retain the
+normal environment/secrets of your installation. `pull_policy: build` ensures
+that the local compatibility image is built from that checkout rather than
+looked up in an unrelated registry. A deployment tool may relocate the build
+context; verify its resolved configuration before deployment.
+
 ## Update and rollback
 
 1. Fetch upstream releases and review the forward PR status.
