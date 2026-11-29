@@ -15,6 +15,7 @@ from mcp_server.tools import (  # noqa: F401
     lifecycle,
     groups,
     forecast,
+    monthly_cash_plan,
     rules,
     transfers,
 )

@@ -6,4 +6,7 @@ LABEL org.opencontainers.image.revision="${SOURCE_REVISION}"
 COPY backend/mcp_server/tools/accounts.py /app/mcp_server/tools/accounts.py
 COPY backend/mcp_server/tools/aggregate.py /app/mcp_server/tools/aggregate.py
 COPY backend/mcp_server/tools/transactions.py /app/mcp_server/tools/transactions.py
+COPY backend/mcp_server/tools/__init__.py /app/mcp_server/tools/__init__.py
+COPY backend/mcp_server/tools/monthly_cash_plan.py /app/mcp_server/tools/monthly_cash_plan.py
+COPY backend/app/services/monthly_cash_plan_service.py /app/app/services/monthly_cash_plan_service.py
 CMD ["uvicorn", "mcp_server.main:app", "--host", "0.0.0.0", "--port", "8765"]
