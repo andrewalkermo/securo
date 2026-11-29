@@ -148,6 +148,20 @@ def test_recurring_placeholder_already_covers_virtual_installment(setup_plan):
     assert plan(rows)["card_bills"] == Decimal("42.55")
 
 
+def test_merchant_prefix_and_ignored_recurring_occurrence_are_respected(setup_plan):
+    cash, card, tx, rule, plan = setup_plan
+    subscription = rule(card, type="debit", description="Viki (Google Play)", amount=Decimal("25.99"),
+                        start_date=date(2026, 11, 4), next_occurrence=date(2026, 12, 4))
+    ignored = tx(description="Viki (Google Play)", date=date(2026, 11, 4), is_ignored=True,
+                 recurring_transaction_id=subscription.id, source="recurring", amount=Decimal("25.99"))
+    actual = tx(description="DL GOOGLE VIKI A", amount=Decimal("25.99"))
+    assert plan([ignored, actual], [subscription])["card_bills"] == Decimal("25.99")
+    rows = [tx(description="130 - RIACHUELO - SALV", installment_number=2, total_installments=3,
+               installment_purchase_date=date(2026, 10, 14), effective_date=date(2026, 11, 7)),
+            tx(description="Riachuelo - parcelas 3/3", source="recurring")]
+    assert plan(rows)["card_bills"] == Decimal("42.55")
+
+
 @pytest.mark.parametrize("month", ["2026-00", "2026-13", "2026-1", "2026-10", "2030-01"])
 def test_invalid_or_unbounded_month_rejected(setup_plan, month):
     with pytest.raises(ValueError):

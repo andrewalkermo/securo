@@ -39,6 +39,8 @@ def shift_month(day: date, count: int) -> date:
 
 def merchant_key(text: str) -> str:
     text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    text = re.sub(r"^\d+\s*-\s*", "", text)
+    text = re.sub(r"\([^)]*\)", " ", text)
     text = text.split(" - ", 1)[0]
     text = re.sub(r"\b\d+\s*/\s*\d+\b", " ", text)
     text = re.sub(r"\b(parcelas?|parcela|br|bra|e)\b", " ", text)
@@ -240,6 +242,13 @@ def build_cash_plan(*, today: date, month: str, currency: str, accounts: list[Ac
             day = compute_effective_date(occurrence, account.statement_close_day, account.payment_due_day) if is_card else occurrence
             if not today <= day <= end:
                 continue
+            ignored_occurrence = [tx for tx in transactions if tx.recurring_transaction_id == rule.id
+                                  and not _valid(tx) and abs((tx.date - occurrence).days) <= 5
+                                  and (_due(tx).year, _due(tx).month) == (day.year, day.month)]
+            if ignored_occurrence:
+                coverage.append(dict(recurrence=rule.description, occurrence=occurrence,
+                                     covered_by=str(ignored_occurrence[0].id), basis="explicitly_ignored_occurrence"))
+                continue
             candidates = []
             for tx in financial:
                 if tx.id in used_transactions or tx.account_id != rule.account_id or tx.type != rule.type:
@@ -275,7 +284,7 @@ def build_cash_plan(*, today: date, month: str, currency: str, accounts: list[Ac
                 warnings.add("Ambiguous recurring coverage; included conservatively: " + rule.description)
             emit(rule.account_id, day, value if rule.type == "debit" or not is_card else -value,
                  "card" if is_card else ("income" if rule.type == "credit" else "bill"), rule.description,
-                 "recurring_forecast", occurrence_date=occurrence, recurrence_id=str(rule.id))
+                 "recurring_forecast", occurrence_date=occurrence, recurrence_id=str(rule.id), frequency=rule.frequency)
 
     events.sort(key=lambda e: (e["date"], e["kind"], e["description"]))
     def signed(event):
@@ -284,6 +293,7 @@ def build_cash_plan(*, today: date, month: str, currency: str, accounts: list[Ac
     monthly = [e for e in events if e["date"] >= start]
     totals = {k: sum((e["amount"] for e in monthly if e["kind"] == k), ZERO) for k in ("income", "bill", "card")}
     net = totals["income"] - totals["bill"] - totals["card"]
+    annual_income = sum((e["amount"] for e in monthly if e["kind"] == "income" and e.get("frequency") == "yearly"), ZERO)
     running = minimum = cash
     minimum_day = today
     for day in sorted({e["date"] for e in events}):
@@ -305,6 +315,8 @@ def build_cash_plan(*, today: date, month: str, currency: str, accounts: list[Ac
                 bridge_net_until_month=bridge, projected_cash_at_month_start=cash + bridge,
                 income=totals["income"], direct_bills=totals["bill"], card_bills=totals["card"],
                 month_income_less_commitments=net, projected_cash_after_commitments=cash + bridge + net,
+                annual_income_forecast=annual_income,
+                month_net_without_annual_income=net - annual_income,
                 minimum_projected_cash=minimum, minimum_date=minimum_day, cards_by_due_date=cards,
                 events=events, recurrence_coverage=coverage, suppressed_duplicates=suppressed_duplicates,
                 warnings=sorted(warnings), limitations=[
